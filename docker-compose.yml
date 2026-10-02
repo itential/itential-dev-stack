@@ -322,6 +322,10 @@ services:
       # logging
       GATEWAY_LOG_LEVEL: ${LOG_LEVEL:-INFO}
 
+      # local secret store; scripts/configure-gateway5-secrets.sh generates the key on deploy, and it
+      # lives in the data volume next to gateway.db, so make clean removes both together
+      GATEWAY_SECRETS_ENCRYPT_KEY_FILE: "/etc/gateway/gateway_secrets_encryption.key"
+
       # server
       GATEWAY_SERVER_USE_TLS: "false"
       GATEWAY_SERVER_LISTEN_ADDRESS: "gateway5"
