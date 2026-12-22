@@ -339,6 +339,25 @@ Tear down with `make down`, which stops Gateway5 and OpenBao together.
 > panic, so the compose default always resolves to a non-empty host (`platform:8080`).
 > Override it via `.env` to target a different Gateway Manager.
 
+### Secret Store
+
+Gateway5 encrypts local secrets (`iagctl create secret`) with a key file. `make setup`,
+`make up`, `make gateway5`, and `make gateway5-openbao` generate it on first deploy at
+`/etc/gateway/gateway_secrets_encryption.key`, inside the `gateway5-data` volume next to
+`gateway.db`. Existing keys are never overwritten. `make clean` removes the key along with the
+secrets it encrypts.
+
+When you run `iagctl create secret` from your host in client mode, it also needs a local copy
+of the key, passed with `--encryption-file`. Copy it out of the container (the file keeps its
+`0400` mode and is owned by you):
+
+```bash
+docker cp gateway5:/etc/gateway/gateway_secrets_encryption.key .
+iagctl create secret my-secret --value "sensitive data" --encryption-file ./gateway_secrets_encryption.key
+```
+
+See [Configure the secret store](https://docs.itential.com/itential-gateway/5/configure-secret-store).
+
 ## 🔧 Installing Adapters
 
 ```bash
