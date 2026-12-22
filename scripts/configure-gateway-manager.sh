@@ -336,15 +336,31 @@ create_gateway() {
     fi
 
     # gateway requires a group and certificate reference for link to work
-    # note: gateway_name is required by some Platform versions (e.g., flowai)
-    local response http_code
-    response=$(curl -s -w "\n%{http_code}" -X POST "${PLATFORM_URL}/gateway_manager/v1/gateways" \
-        -H "Content-Type: application/json" \
-        -b "$COOKIE_JAR" \
-        -d "{\"gateway\":{\"gateway_name\":\"${CLUSTER_ID}\",\"cluster_id\":\"${CLUSTER_ID}\",\"description\":\"Auto-configured gateway\",\"enabled\":true,\"readonly\":false,\"certificates\":[\"${CERT_ID}\"],\"groups\":[\"admin_group\"]}}" 2>/dev/null)
+    # gateway_name is rejected by newer Platform versions (additional properties) and required by
+    # some others (e.g., flowai), so try without it first and retry with it on a validation error
+    local response http_code gateway_json with_name
+    for with_name in false true; do
+        local name_field=""
+        [ "$with_name" = true ] && name_field="\"gateway_name\":\"${CLUSTER_ID}\","
+        gateway_json="{\"gateway\":{${name_field}\"cluster_id\":\"${CLUSTER_ID}\",\"description\":\"Auto-configured gateway\",\"enabled\":true,\"readonly\":false,\"certificates\":[\"${CERT_ID}\"],\"groups\":[\"admin_group\"]}}"
 
-    http_code=$(echo "$response" | tail -1)
-    response=$(echo "$response" | sed '$d')
+        response=$(curl -s -w "\n%{http_code}" -X POST "${PLATFORM_URL}/gateway_manager/v1/gateways" \
+            -H "Content-Type: application/json" \
+            -b "$COOKIE_JAR" \
+            -d "$gateway_json" 2>/dev/null)
+
+        http_code=$(echo "$response" | tail -1)
+        response=$(echo "$response" | sed '$d')
+
+        case "$http_code" in
+            400|422)
+                if [ "$with_name" = false ]; then
+                    log_info "Gateway creation rejected without gateway_name (HTTP $http_code), retrying with it"
+                fi
+                continue ;;
+            *) break ;;
+        esac
+    done
 
     if [ "$http_code" = "200" ] || [ "$http_code" = "201" ]; then
         log_info "Gateway cluster created with certificate and enabled"
