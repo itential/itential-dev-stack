@@ -136,8 +136,18 @@ ALL_ROLE_IDS=""
 
 lookup_all_roles() {
     log_info "Looking up all role IDs..."
-    local roles_response
-    roles_response=$(curl -sf "${PLATFORM_URL}/authorization/roles?limit=200" -b "$COOKIE_JAR" 2>/dev/null)
+    # the api caps each page at 100 roles, and gateway:read / gateway:update can land past
+    # the first page; page through with skip and merge into one {results: [...]} response
+    local roles_response='{"results":[]}'
+    local page page_count skip=0
+    while true; do
+        page=$(curl -sf "${PLATFORM_URL}/authorization/roles?limit=100&skip=${skip}" -b "$COOKIE_JAR" 2>/dev/null) || break
+        page_count=$(echo "$page" | jq '.results | length')
+        [ "$page_count" -gt 0 ] || break
+        roles_response=$(jq -c -n --argjson a "$roles_response" --argjson b "$page" '{results: ($a.results + $b.results)}')
+        skip=$((skip + page_count))
+        [ "$page_count" -eq 100 ] || break
+    done
 
     # build json array of all role ids -> for assignment
     ALL_ROLE_IDS=$(echo "$roles_response" | jq -c '[.results[] | {roleId: ._id}]')
@@ -149,11 +159,14 @@ lookup_all_roles() {
 
     local role_count
     role_count=$(echo "$roles_response" | jq '.results | length')
-    log_info "Found $role_count roles total (including gateway:read, gateway:update, gateway:create)"
+    log_info "Found $role_count roles total"
 
     if [ -z "$ALL_ROLE_IDS" ] || [ "$ALL_ROLE_IDS" = "[]" ]; then
         log_warn "Could not find any roles"
         return 1
+    fi
+    if [ -z "$ROLE_GATEWAY_READ" ] || [ -z "$ROLE_GATEWAY_UPDATE" ]; then
+        log_warn "gateway:read / gateway:update roles not found - gateway creation may fail"
     fi
     return 0
 }
